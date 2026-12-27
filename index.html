@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Why Uber Built Schemaless on MySQL — A Beginner's Visual Guide</title>
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0b1020;--panel:#141b31;--card:#18213c;--text:#eef2ff;--muted:#aab6d3;--line:#2a3760;--accent:#6ee7a8;--warn:#ffb454;--bad:#ff6b6b;--blue:#6ab8ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.6}
+body.ko{font-family:"Gowun Batang",serif}
+header,main,footer{max-width:1060px;margin:auto;padding:24px 20px}
+h1{font-size:clamp(28px,5vw,50px);line-height:1.15;margin:16px 0 10px}
+h2{font-size:clamp(22px,3.4vw,32px);margin:0 0 8px}
+.thesis{font-size:clamp(17px,2.4vw,22px);color:#cdd8ff;max-width:880px}
+.sub,.muted{color:var(--muted)}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.badge{border:1px solid var(--line);border-radius:999px;padding:6px 14px;color:var(--muted);font-size:14px}
+button{font:inherit;cursor:pointer}
+.lang{background:#fff;color:#111;border:0;border-radius:999px;padding:9px 18px;font-weight:700}
+.btn{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:999px;padding:9px 18px}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:#0b1020;border-color:var(--accent);font-weight:700}
+.btn.active{background:#fff;color:#111;font-weight:700}
+.btn[aria-pressed="true"]{background:var(--warn);color:#111;border-color:var(--warn);font-weight:700}
+section{margin:52px 0}
+.kicker{color:var(--accent);font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:13px;margin:0 0 4px}
+.analogy{background:var(--panel);border:1px dashed var(--line);border-radius:16px;padding:14px 18px;margin:16px 0}
+.analogy b{color:var(--warn)}
+.demo{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:20px;margin:18px 0}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
+.status{min-height:1.6em;color:#cdd8ff}
+.grid{display:grid;gap:14px}
+.grid5{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.grid2{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.card .icon{font-size:26px}
+.card h3{margin:8px 0 4px;font-size:17px}
+.card p{margin:0;color:var(--muted);font-size:15px}
+/* growth wall */
+.wallwrap{position:relative;height:230px;border-bottom:3px solid var(--line);margin:26px 6px 8px}
+.capacity{position:absolute;left:0;right:0;bottom:78%;border-top:3px dashed var(--bad)}
+.capacity span{position:absolute;right:0;top:-26px;color:var(--bad);font-weight:700;font-size:14px}
+.growbar{position:absolute;left:8%;width:34%;bottom:0;height:16%;background:linear-gradient(180deg,var(--blue),#2b6cb0);border-radius:12px 12px 0 0;transition:height .45s ease,background .3s}
+.growbar.hit{background:linear-gradient(180deg,var(--bad),#b02b2b)}
+.dblabel{position:absolute;left:8%;width:34%;bottom:-34px;text-align:center;color:var(--muted)}
+.monthlabel{font-size:20px;font-weight:700}
+/* meters */
+.meterrow{display:grid;grid-template-columns:110px 1fr;gap:12px;align-items:center;margin:14px 0}
+.meter{height:22px;background:#0f1730;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.meter>div{height:100%;width:0;border-radius:999px;transition:width .7s ease}
+.meter .hi{background:var(--accent)}.meter .mid{background:var(--blue)}.meter .lo{background:var(--bad)}
+.meternote{grid-column:2;color:var(--muted);font-size:14px;margin-top:-8px}
+/* append-only */
+pre.json{background:#0f1730;border:1px solid var(--line);border-radius:14px;padding:16px;overflow:auto;font-size:14px;line-height:1.5;margin:0}
+.versions{display:flex;flex-direction:column;gap:8px}
+.ver{border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:#0f1730;color:var(--muted)}
+.ver.current{border-color:var(--accent);color:var(--text)}
+.ver.old .vstatus{text-decoration:line-through}
+.ver .vtag{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:1px 8px;margin-left:8px}
+.bigcount{font-size:30px;font-weight:800}
+/* sharding */
+.stage{position:relative;height:320px;background:#0f1730;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.appbox{position:absolute;left:3%;top:50%;transform:translateY(-50%);background:var(--card);border:2px solid var(--blue);border-radius:14px;padding:14px 16px;text-align:center;font-weight:700}
+.shards{position:absolute;right:3%;top:4%;bottom:4%;width:26%;display:flex;flex-direction:column;gap:10px}
+.shard{flex:1;background:var(--card);border:2px solid var(--accent);border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;transition:border-color .3s,background .3s}
+.shard small{color:var(--muted);font-weight:400}
+.shard.hot{border-color:var(--bad);background:#3a1620}
+.dot{position:absolute;width:11px;height:11px;border-radius:50%;background:var(--warn);pointer-events:none;transform:translate(-50%,-50%)}
+.warnline{color:var(--bad);font-weight:700;min-height:1.6em}
+/* buffer pipeline */
+.pipe{display:flex;align-items:stretch;gap:0;flex-wrap:wrap}
+.pipebox{flex:1;min-width:150px;background:var(--card);border:2px solid var(--line);border-radius:16px;padding:16px;text-align:center}
+.pipebox.down{border-color:var(--bad);background:#3a1620}
+.pipearrow{align-self:center;font-size:24px;color:var(--muted);padding:0 8px}
+.pile{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;min-height:34px;margin-top:8px}
+.pile i{width:14px;height:14px;border-radius:4px;background:var(--warn);display:block}
+.counters{display:flex;gap:26px;flex-wrap:wrap;margin:14px 0}
+.counters div{text-align:center}
+.counters .num{font-size:32px;font-weight:800}
+.counters .lbl{color:var(--muted);font-size:14px}
+.lostzero{color:var(--accent)}
+/* svg diagrams */
+svg.diagram{width:100%;height:auto;display:block}
+svg .box{fill:#18213c;stroke:#2a3760;stroke-width:2}
+svg .box.hot{stroke:#6ee7a8;stroke-width:4}
+svg text{fill:#eef2ff;font-size:15px;font-weight:700}
+svg text.small{fill:#aab6d3;font-size:12px;font-weight:400}
+svg .edge{stroke:#aab6d3;stroke-width:2;fill:none;marker-end:url(#arr)}
+.choice{border:2px solid var(--line)}
+.choice.win{border-color:var(--accent)}
+.choice .verdict{color:#cdd8ff}
+footer{color:var(--muted);border-top:1px solid var(--line);margin-top:40px}
+footer a{color:var(--blue)}
+#topbtn{position:fixed;right:18px;bottom:18px;background:#fff;color:#111;border:0;border-radius:999px;padding:10px 16px;font-weight:700;display:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head><body>
+<header>
+<div class="topbar"><span class="badge" data-en="Beginner visual guide · diagrams + animations" data-ko="초보자용 비주얼 가이드 · 도식 + 애니메이션"></span>
+<button class="lang" id="langbtn" type="button">한국어</button></div>
+<h1 data-en="Why Uber skipped the shiny new database — and built Schemaless on MySQL" data-ko="우버는 왜 반짝이는 새 데이터베이스를 건너뛰고, MySQL 위에 Schemaless를 만들었을까"></h1>
+<p class="thesis" data-en="One-line answer: when your service cannot stop, a database your team can fix at 3 a.m. beats a faster database nobody understands yet." data-ko="한 줄 답: 멈추면 안 되는 서비스에서는, 새벽 3시에 고칠 수 있는 데이터베이스가 아무도 아직 모르는 빠른 데이터베이스보다 낫습니다."></p>
+<div class="analogy"><b data-en="First, a picture to hold in your head." data-ko="먼저, 머릿속에 그림 하나."></b>
+<span data-en=" A database is a warehouse ledger: every trip Uber runs gets written down — who rode, from where, to where, how much. If the ledger refuses a page, the trip itself cannot happen. Keep that in mind; everything below follows from it." data-ko=" 데이터베이스는 창고 장부입니다. 우버의 모든 운행이 기록됩니다 — 누가, 어디서, 어디로, 얼마에. 장부가 한 페이지를 거부하면 운행 자체가 일어날 수 없습니다. 이걸 기억하세요. 아래 이야기는 전부 여기서 나옵니다."></span></div>
+</header>
+<main>
+
+<section id="wall">
+<p class="kicker" data-en="1 · The wall (early 2014)" data-ko="1 · 벽에 부딪히다 (2014년 초)"></p>
+<h2 data-en="One notebook, growing faster than it can hold" data-ko="공책 한 권, 감당 못 할 속도로 늘어나는 기록"></h2>
+<p data-en="In early 2014 all of Uber's trip data lived on a single PostgreSQL database — one notebook for the whole company. Trips were growing so fast that, at that pace, the notebook would be full before the year ended. Press play and watch demand climb into the ceiling." data-ko="2014년 초, 우버의 모든 운행 데이터는 PostgreSQL 데이터베이스 하나에 있었습니다. 회사 전체가 공책 한 권을 쓴 셈이죠. 운행이 너무 빨리 늘어서, 그 속도라면 연말 전에 공책이 꽉 찰 상황이었습니다. 재생을 눌러 수요가 천장에 닿는 모습을 보세요."></p>
+<div class="demo">
+<div class="wallwrap">
+<div class="capacity"><span data-en="One database's limit" data-ko="데이터베이스 하나의 한계"></span></div>
+<div class="growbar" id="growbar"></div>
+<div class="dblabel" data-en="Single PostgreSQL" data-ko="PostgreSQL 하나"></div>
+</div>
+<div class="controls">
+<button class="btn primary" id="growplay" type="button" data-en="▶ Play growth" data-ko="▶ 성장 재생"></button>
+<button class="btn" id="growreset" type="button" data-en="Reset" data-ko="처음으로"></button>
+<span class="monthlabel" id="monthlabel"></span>
+</div>
+<p class="status" id="growstatus"></p>
+<p class="muted" data-en="Illustration only — the thread gives no exact trip numbers, so none are invented here." data-ko="이해를 돕는 그림일 뿐입니다. 원글에 정확한 운행 수가 없어서, 숫자를 지어내지 않았습니다."></p>
+</div>
+</section>
+
+<section id="req">
+<p class="kicker" data-en="2 · What the replacement had to do" data-ko="2 · 새 시스템이 꼭 해야 할 일"></p>
+<h2 data-en="Five requirements, in plain words" data-ko="다섯 가지 요구사항, 쉬운 말로"></h2>
+<div class="grid grid5">
+<div class="card"><div class="icon">📈</div><h3 data-en="Grow by adding servers" data-ko="서버를 더하면 그만큼 성장"></h3><p data-en="Double the machines, double the capacity. Engineers call this linear scaling." data-ko="기계를 두 배로 하면 용량도 두 배. 엔지니어들은 이를 선형 확장이라 부릅니다."></p></div>
+<div class="card"><div class="icon">✍️</div><h3 data-en="Never refuse a write" data-ko="기록을 절대 거부하지 않기"></h3><p data-en="If a trip record is blocked, the service stops. Writes must always be accepted." data-ko="운행 기록이 막히면 서비스가 멈춥니다. 쓰기는 항상 받아들여야 합니다."></p></div>
+<div class="card"><div class="icon">🔔</div><h3 data-en="Announce every change" data-ko="모든 변경을 알리기"></h3><p data-en="When a trip changes, other systems (like payments) need to hear about it." data-ko="운행이 바뀌면 결제 같은 다른 시스템이 그 소식을 들어야 합니다."></p></div>
+<div class="card"><div class="icon">🔎</div><h3 data-en="Look things up other ways" data-ko="다른 방향으로도 찾기"></h3><p data-en="Not just by trip, but by driver, by rider, by city. These extra lookup paths are secondary indexes." data-ko="운행 번호만이 아니라 기사별, 승객별, 도시별로도 찾아야 합니다. 이런 추가 찾기 경로가 보조 인덱스입니다."></p></div>
+<div class="card"><div class="icon">🛠️</div><h3 data-en="Above all: fixable when it breaks" data-ko="무엇보다: 고장 나면 고칠 수 있게"></h3><p data-en="When something fails, find the cause and recover. This is operational reliability — the requirement that decided everything." data-ko="문제가 생기면 원인을 찾고 복구할 수 있어야 합니다. 운영 신뢰성 — 모든 것을 결정한 요구사항입니다."></p></div>
+</div>
+</section>
+
+<section id="candidates">
+<p class="kicker" data-en="3 · The tempting candidates" data-ko="3 · 유혹적인 후보들"></p>
+<h2 data-en="The spec sheet said one thing. The 3 a.m. test said another." data-ko="스펙표는 한쪽을, 새벽 3시 테스트는 다른 쪽을 가리켰습니다"></h2>
+<p data-en="Cassandra, Riak, and MongoDB led on features, scaling, and write speed. But Uber's operational experience with them was zero: how they fail, how to tune them, how to recover — all of it would have to be relearned during the fastest growth in company history. Flip the lens and watch the ranking reverse." data-ko="Cassandra, Riak, MongoDB는 기능, 확장성, 쓰기 속도에서 앞섰습니다. 하지만 우버의 운영 경험은 0이었습니다. 어떻게 고장 나는지, 어떻게 조정하는지, 어떻게 복구하는지 — 회사 역사상 가장 빠른 성장기에 전부 다시 배워야 했죠. 렌즈를 바꿔 순위가 뒤집히는 모습을 보세요."></p>
+<div class="demo">
+<div class="controls">
+<button class="btn active" id="lensspec" type="button" data-en="Lens A · Spec sheet" data-ko="렌즈 A · 스펙표"></button>
+<button class="btn" id="lens3am" type="button" data-en="Lens B · 3 a.m. outage test" data-ko="렌즈 B · 새벽 3시 장애 테스트"></button>
+</div>
+<div id="meters"></div>
+<p class="status" id="lensverdict"></p>
+<p class="muted" data-en="Bars show the thread's qualitative comparison, not benchmark numbers." data-ko="막대는 원글의 정성적 비교를 나타냅니다. 벤치마크 숫자가 아닙니다."></p>
+</div>
+</section>
+
+<section id="cell">
+<p class="kicker" data-en="4 · The idea: Schemaless" data-ko="4 · 아이디어: Schemaless"></p>
+<h2 data-en="Flexible chunks inside MySQL — and never erase, only add lines" data-ko="MySQL 안의 유연한 덩어리 — 지우지 말고, 줄만 추가하기"></h2>
+<p data-en="Instead of a fixed table (every row forced into the same columns), each trip is stored as a JSON cell: a flexible chunk of data whose shape can change. That is where the name Schemaless comes from — no fixed schema. And writes are append-only: an update never overwrites; it appends a new version. Like a ledger where you never erase — you write a new line. History stays, rollback is easy, and writers rarely collide." data-ko="고정된 표(모든 행이 같은 열에 강제되는) 대신, 각 운행은 JSON 셀 하나로 저장됩니다. 모양이 바뀔 수 있는 유연한 데이터 덩어리죠. Schemaless라는 이름이 여기서 나옵니다 — 고정된 스키마가 없다는 뜻입니다. 그리고 쓰기는 추가 전용입니다. 수정은 덮어쓰지 않고 새 버전을 덧붙입니다. 지우지 않고 새 줄을 쓰는 장부처럼요. 이력이 남고, 되돌리기 쉽고, 쓰는 사람들끼리 부딪힐 일도 적습니다."></p>
+<div class="demo">
+<div class="grid grid2">
+<div>
+<h3 data-en="The JSON cell (watch it gain fields — no table redesign needed)" data-ko="JSON 셀 (필드가 늘어나는 걸 보세요 — 표를 다시 설계할 필요가 없습니다)"></h3>
+<pre class="json" id="jsoncell"></pre>
+</div>
+<div>
+<h3><span data-en="Version history" data-ko="버전 이력"></span> · <span class="bigcount" id="vercount">1</span> <span data-en="versions kept" data-ko="개 버전 보관 중"></span></h3>
+<div class="versions" id="versions"></div>
+</div>
+</div>
+<div class="controls">
+<button class="btn primary" id="updver" type="button" data-en="Update trip status (append a version)" data-ko="운행 상태 업데이트 (버전 추가)"></button>
+<button class="btn" id="rollback" type="button" data-en="Roll back one version" data-ko="한 버전 되돌리기"></button>
+<button class="btn" id="resetver" type="button" data-en="Reset demo" data-ko="데모 초기화"></button>
+</div>
+<p class="status" id="verstatus"></p>
+</div>
+</section>
+
+<section id="sharding">
+<p class="kicker" data-en="5 · Scaling out" data-ko="5 · 옆으로 늘리기"></p>
+<h2 data-en="Sharding: split one notebook into many, by a rule" data-ko="샤딩: 공책 한 권을 규칙대로 여러 권으로 나누기"></h2>
+<p data-en="Schemaless spreads trip records across many MySQL servers. Each trip is routed by a key (think: trips whose ID ends in 0–3 go to notebook A, and so on). More notebooks, proportionally more capacity — the linear scaling from requirement one. But choose the rule badly and every trip lands in the same notebook: one server melts while the rest idle. Try both." data-ko="Schemaless는 운행 기록을 여러 MySQL 서버에 나눠 담습니다. 각 운행은 키라는 규칙으로 배정됩니다(예: ID 끝자리가 0–3이면 공책 A로). 공책이 늘면 용량도 비례해서 늘어납니다 — 요구사항 1번의 선형 확장이죠. 하지만 규칙을 잘못 고르면 모든 운행이 같은 공책으로 몰립니다. 서버 하나만 녹고 나머지는 놉니다. 둘 다 해보세요."></p>
+<div class="demo">
+<div class="stage" id="shardstage">
+<div class="appbox" data-en="Uber app<br>(trips)" data-ko="우버 앱<br>(운행)"></div>
+<div class="shards" id="shards"></div>
+</div>
+<div class="controls">
+<button class="btn primary" id="addshard" type="button" data-en="＋ Add a MySQL server" data-ko="＋ MySQL 서버 추가"></button>
+<button class="btn" id="badkey" type="button" aria-pressed="false" data-en="Bad shard key" data-ko="나쁜 샤드 키"></button>
+<button class="btn" id="dotpause" type="button" data-en="Pause trips" data-ko="운행 일시정지"></button>
+</div>
+<div class="meterrow"><span data-en="Capacity" data-ko="처리 용량"></span><div class="meter"><div id="capbar" class="hi"></div></div>
+<span class="meternote" id="capnote"></span></div>
+<p class="warnline" id="shardwarn"></p>
+</div>
+</section>
+
+<section id="buffer">
+<p class="kicker" data-en="6 · Never refuse a write" data-ko="6 · 기록을 절대 거부하지 않기"></p>
+<h2 data-en="Buffered writes: a waiting room for trip records" data-ko="버퍼 쓰기: 운행 기록의 대기실"></h2>
+<p data-en="What if the main store cannot take a write right now? Schemaless accepts it into a buffer — a waiting room — and applies it later. The principle: not losing a trip record matters more than writing it fast. Flip the main store down and watch records pile up safely, then drain when it returns." data-ko="지금 당장 본 저장소가 기록을 못 받으면 어떻게 할까요? Schemaless는 버퍼라는 대기실에 먼저 받아두고 나중에 반영합니다. 원칙은 이렇습니다. 운행 기록을 잃지 않는 것이 빨리 쓰는 것보다 중요합니다. 본 저장소를 꺼보고, 기록이 안전하게 쌓였다가 돌아오면 빠져나가는 모습을 보세요."></p>
+<div class="demo">
+<div class="pipe">
+<div class="pipebox"><b data-en="Uber app" data-ko="우버 앱"></b><br><span class="muted" data-en="trips keep happening" data-ko="운행은 계속됩니다"></span></div>
+<div class="pipearrow">→</div>
+<div class="pipebox"><b data-en="Buffer (waiting room)" data-ko="버퍼 (대기실)"></b><div class="pile" id="pile"></div></div>
+<div class="pipearrow">→</div>
+<div class="pipebox" id="storebox"><b data-en="MySQL main store" data-ko="MySQL 본 저장소"></b><br><span class="muted" id="storestate"></span></div>
+</div>
+<div class="counters">
+<div><div class="num" id="bufcount">0</div><div class="lbl" data-en="waiting in buffer" data-ko="버퍼에서 대기 중"></div></div>
+<div><div class="num" id="storedcount">0</div><div class="lbl" data-en="safely stored" data-ko="안전하게 저장됨"></div></div>
+<div><div class="num lostzero" id="lostcount">0</div><div class="lbl" data-en="lost — must stay 0" data-ko="유실 — 0이어야 합니다"></div></div>
+</div>
+<div class="controls">
+<button class="btn" id="storedown" type="button" aria-pressed="false" data-en="Main store: DOWN" data-ko="본 저장소: 다운"></button>
+<button class="btn" id="bufpause" type="button" data-en="Pause" data-ko="일시정지"></button>
+</div>
+<p class="status" id="bufstatus"></p>
+</div>
+</section>
+
+<section id="triggers">
+<p class="kicker" data-en="7 · Announcements and shortcuts" data-ko="7 · 알림과 지름길"></p>
+<h2 data-en="Triggers tell downstream; a second copy answers other questions" data-ko="트리거가 downstream에 알리고, 복사본이 다른 질문에 답합니다"></h2>
+<p data-en="Two more requirements, two plain mechanisms. A trigger is a bell: when a trip record changes, it rings, and downstream jobs — settlement, driver payout — wake up and do their work. They can lag behind; the trip record is stored first, and that decoupling keeps the ride itself fast. For lookups by driver instead of by trip, Schemaless keeps a second, rearranged copy (a denormalized secondary index). Storage space is buyable; a slow query hurts a user right now — so trade space for speed." data-ko="요구사항 두 개 더, 방법은 단순합니다. 트리거는 종입니다. 운행 기록이 바뀌면 종이 울리고, 정산이나 기사 지급 같은 downstream 작업이 깨어나 일을 합니다. 조금 늦어도 됩니다. 운행 기록이 먼저 저장되니까요. 이렇게 분리해 두면 운행 자체는 빠르게 유지됩니다. 운행 번호가 아닌 기사별로 찾기 위해서는, 순서를 바꾼 복사본(비정규화 보조 인덱스)을 따로 둡니다. 저장 공간은 돈으로 살 수 있지만, 느린 조회는 지금 당장 사용자를 아프게 합니다. 그래서 공간을 속도와 바꿉니다."></p>
+<div class="demo">
+<svg class="diagram" viewBox="0 0 960 300" role="img" aria-label="Trigger and secondary index flow diagram">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#aab6d3"/></marker></defs>
+<rect id="hop0" class="box" x="20" y="110" width="180" height="80" rx="14"/>
+<text x="110" y="145" text-anchor="middle" data-en="Trip written" data-ko="운행 기록 저장"></text>
+<text class="small" x="110" y="168" text-anchor="middle" data-en="append-only cell" data-ko="추가 전용 셀"></text>
+<path class="edge" d="M200 135 H300"/>
+<rect id="hop1" class="box" x="305" y="95" width="180" height="80" rx="14"/>
+<text x="395" y="130" text-anchor="middle" data-en="🔔 Trigger rings" data-ko="🔔 트리거가 울림"></text>
+<text class="small" x="395" y="153" text-anchor="middle" data-en="change announced" data-ko="변경이 알려짐"></text>
+<path class="edge" d="M485 135 H585"/>
+<rect id="hop2" class="box" x="590" y="95" width="200" height="80" rx="14"/>
+<text x="690" y="130" text-anchor="middle" data-en="Settlement / payout" data-ko="정산 / 기사 지급"></text>
+<text class="small" x="690" y="153" text-anchor="middle" data-en="may lag — that is OK" data-ko="늦어도 괜찮음"></text>
+<path class="edge" d="M110 190 V240 H300"/>
+<rect id="hop3" class="box" x="305" y="205" width="220" height="80" rx="14"/>
+<text x="415" y="240" text-anchor="middle" data-en="Second copy, rearranged" data-ko="순서를 바꾼 복사본"></text>
+<text class="small" x="415" y="263" text-anchor="middle" data-en="secondary index" data-ko="보조 인덱스"></text>
+<path class="edge" d="M525 245 H625"/>
+<rect id="hop4" class="box" x="630" y="205" width="220" height="80" rx="14"/>
+<text x="740" y="240" text-anchor="middle" data-en="“Trips by this driver?”" data-ko="“이 기사의 운행은?”"></text>
+<text class="small" x="740" y="263" text-anchor="middle" data-en="answered fast" data-ko="빠르게 답변"></text>
+</svg>
+<div class="controls">
+<button class="btn primary" id="stepbtn" type="button" data-en="Step through the flow →" data-ko="흐름 단계별로 보기 →"></button>
+<span class="status" id="stepcaption"></span>
+</div>
+</div>
+</section>
+
+<section id="arch">
+<p class="kicker" data-en="8 · The whole picture" data-ko="8 · 전체 그림"></p>
+<h2 data-en="Schemaless: a thin layer, MySQL underneath" data-ko="Schemaless: 얇은 층 하나, 그 아래 MySQL"></h2>
+<p data-en="Notice what Uber did not do: it did not replace the database it knew. It wrapped MySQL in a thin layer that added the missing pieces — sharding, buffering, triggers, index copies — and kept the operational knowledge the team already had." data-ko="우버가 하지 않은 일을 보세요. 아는 데이터베이스를 교체하지 않았습니다. MySQL을 얇은 층으로 감싸서 부족한 조각들 — 샤딩, 버퍼, 트리거, 인덱스 복사본 — 을 더했고, 팀이 이미 가진 운영 지식은 그대로 지켰습니다."></p>
+<div class="demo">
+<svg class="diagram" viewBox="0 0 960 380" role="img" aria-label="Schemaless architecture diagram">
+<rect class="box" x="30" y="150" width="150" height="80" rx="14"/>
+<text x="105" y="185" text-anchor="middle" data-en="Uber app" data-ko="우버 앱"></text>
+<text class="small" x="105" y="208" text-anchor="middle" data-en="trip writes" data-ko="운행 기록"></text>
+<path class="edge" d="M180 190 H255"/>
+<rect class="box" x="260" y="60" width="240" height="260" rx="16"/>
+<text x="380" y="95" text-anchor="middle" data-en="Schemaless layer" data-ko="Schemaless 층"></text>
+<text class="small" x="380" y="125" text-anchor="middle" data-en="JSON cells · append-only" data-ko="JSON 셀 · 추가 전용"></text>
+<text class="small" x="380" y="150" text-anchor="middle" data-en="routes by shard key" data-ko="샤드 키로 배정"></text>
+<text class="small" x="380" y="175" text-anchor="middle" data-en="buffered writes" data-ko="버퍼 쓰기"></text>
+<text class="small" x="380" y="200" text-anchor="middle" data-en="triggers announce changes" data-ko="트리거가 변경 알림"></text>
+<text class="small" x="380" y="225" text-anchor="middle" data-en="secondary-index copies" data-ko="보조 인덱스 복사본"></text>
+<path class="edge" d="M500 110 H600"/>
+<path class="edge" d="M500 190 H600"/>
+<path class="edge" d="M500 270 H600"/>
+<rect class="box" x="605" y="70" width="200" height="80" rx="14"/>
+<text x="705" y="105" text-anchor="middle">MySQL shard A</text>
+<text class="small" x="705" y="128" text-anchor="middle" data-en="known, fixable" data-ko="익숙하고 고칠 수 있음"></text>
+<rect class="box" x="605" y="150" width="200" height="80" rx="14"/>
+<text x="705" y="185" text-anchor="middle">MySQL shard B</text>
+<text class="small" x="705" y="208" text-anchor="middle" data-en="add more to scale" data-ko="늘리면 확장"></text>
+<rect class="box" x="605" y="230" width="200" height="80" rx="14"/>
+<text x="705" y="265" text-anchor="middle">MySQL shard C</text>
+<text class="small" x="705" y="288" text-anchor="middle" data-en="same skills, many servers" data-ko="같은 기술, 여러 서버"></text>
+<path class="edge" d="M805 270 H875 V110"/>
+<rect class="box" x="820" y="30" width="130" height="60" rx="12"/>
+<text x="885" y="58" text-anchor="middle" data-en="Settlement" data-ko="정산"></text>
+<text class="small" x="885" y="78" text-anchor="middle" data-en="via triggers" data-ko="트리거 경유"></text>
+</svg>
+</div>
+</section>
+
+<section id="lesson">
+<p class="kicker" data-en="9 · The lesson" data-ko="9 · 교훈"></p>
+<h2 data-en="Not abandoning MySQL — using it to the end" data-ko="MySQL을 버린 게 아니라, 끝까지 쓴 것"></h2>
+<p data-en="The thread's point is not “MySQL is best.” It is that a known tool's limits can be filled with architecture, while an unknown tool's limits are discovered during an outage. So, reader — which would you pick?" data-ko="원글의 요점은 “MySQL이 최고다”가 아닙니다. 아는 도구의 한계는 아키텍처로 메울 수 있지만, 모르는 도구의 한계는 장애 중에 발견하게 된다는 것입니다. 자, 독자 여러분 — 어느 쪽을 고르시겠습니까?"></p>
+<div class="grid grid2">
+<div class="card choice"><h3 data-en="A · Adopt the unknown new database" data-ko="A · 모르는 새 데이터베이스 도입"></h3>
+<p data-en="Better features on paper. But failure patterns, tuning, and recovery are all relearned live — during your fastest growth." data-ko="종이 위 기능은 더 좋습니다. 하지만 고장 패턴, 조정, 복구를 전부 실전에서 다시 배워야 합니다 — 가장 빠르게 성장하는 바로 그 시기에."></p>
+<p class="verdict" data-en="Verdict from the thread: a gamble with the service itself as the stake." data-ko="원글의 판단: 서비스 자체를 건 도박입니다."></p></div>
+<div class="card choice win"><h3 data-en="B · Build on the database you know" data-ko="B · 아는 데이터베이스 위에 짓기"></h3>
+<p data-en="Accept its limits, then fill them with architecture: sharding, buffering, triggers, index copies." data-ko="한계를 인정하고, 아키텍처로 메웁니다. 샤딩, 버퍼, 트리거, 인덱스 복사본으로요."></p>
+<p class="verdict" data-en="Verdict from the thread: what Uber did — operational reliability first." data-ko="원글의 판단: 우버가 한 일 — 운영 신뢰성이 먼저입니다."></p></div>
+</div>
+<p class="thesis" data-en="“Can anyone handle it in a 3 a.m. outage?” Ask that before the spec sheet, and the shiny option often answers itself." data-ko="“새벽 3시 장애 때, 누가 이걸 다룰 수 있나?” 스펙표보다 먼저 이걸 물으면, 반짝이는 선택지는 대개 스스로 답을 내놓습니다."></p>
+</section>
+</main>
+<footer>
+<p><span data-en="Source: Threads thread by" data-ko="출처: Threads 스레드, 작성자"></span>
+<a href="https://www.threads.com/@bear_dba/post/DhbZY36Dgv8">@bear_dba</a> ·
+<a href="https://www.youtube.com/@bear_dba">youtube.com/@bear_dba</a></p>
+<p data-en="Explainer based on the thread, simplified for beginners. Demo counters and bars are illustrations, not Uber's real figures. · 2026-12-27" data-ko="원글을 바탕으로 초보자용으로 쉽게 풀어 쓴 설명입니다. 데모의 숫자와 막대는 이해를 돕는 그림이며 우버의 실제 수치가 아닙니다. · 2026-12-27"></p>
+</footer>
+<button id="topbtn" type="button" data-en="↑ Top" data-ko="↑ 맨 위로"></button>
+<script>
+(function(){
+"use strict";
+var lang="en";
+var reduced=false;
+try{reduced=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;}catch(e){}
+function $(id){return document.getElementById(id);}
+var L={
+en:{months:["Jan 2014","Feb 2014","Mar 2014","Apr 2014","May 2014","Jun 2014","Jul 2014","Aug 2014","Sep 2014","Oct 2014","Nov 2014","Dec 2014"],
+growStart:"Demand is climbing. One database still copes — for now.",
+growNear:"Almost at the ceiling. Growth will not wait.",
+growHit:"The wall: demand passes what one database can hold — before the year ends. Something must change.",
+growPlay:"▶ Play growth",growPause:"⏸ Pause",
+specVerdict:"On the spec sheet, the new databases win easily. That is exactly why they were tempting.",
+amVerdict:"At 3 a.m., the ranking flips: MySQL is the one the team can actually recover. Uber chose this lens.",
+specNotes:["Features, scaling, write speed: top of the list.","Strong scaling and writes.","Flexible documents, fast writes.","Fewer built-in features — limits Uber would have to fill."],
+amNotes:["Operational experience: zero. Failure patterns unknown.","Operational experience: zero. Recovery unpracticed.","Operational experience: zero. Tuning relearned live.","Years of experience: failures known, recovery practiced."],
+current:"current",kept:"kept in history",
+verMsg:function(n){return "Version "+n+" appended. Nothing was erased — every earlier version is still here.";},
+rollbackMsg:function(n){return "Rolled back to version "+n+". The newer versions are not deleted; they stay in history.";},
+verReset:"Back to the first version. Press update to append again.",
+capNote:function(n,bad){return bad?"One hot shard caps the whole system — extra servers sit idle. (Illustration)":n+" MySQL servers sharing the load. Add one, capacity grows with it. (Illustration)";},
+shardWarn:"⚠ Bad shard key: most trips land on shard A. It overheats while the others idle.",
+shardName:function(i){return "MySQL shard "+"ABCDEF".charAt(i);},
+shardSub:"notebook ",dotsPause:"Pause trips",dotsPlay:"▶ Resume trips",
+storeUp:"accepting writes",storeDown:"DOWN — not accepting",
+bufDownMsg:"Main store is down, but trips keep being accepted into the waiting room. Nothing is lost.",
+bufUpMsg:"Main store is back. The waiting room drains into MySQL.",
+bufPause:"Pause",bufPlay:"▶ Resume",
+steps:["1 · A trip is written once, as an append-only cell.","2 · The trigger rings: “this trip changed.”","3 · Settlement and payout wake up and do their work — a little late is fine.","4 · A rearranged second copy is kept for other questions.","5 · “Trips by this driver?” is answered fast from the copy."],
+stepDone:"Flow complete — press again to restart."},
+ko:{months:["2014년 1월","2014년 2월","2014년 3월","2014년 4월","2014년 5월","2014년 6월","2014년 7월","2014년 8월","2014년 9월","2014년 10월","2014년 11월","2014년 12월"],
+growStart:"수요가 오르고 있습니다. 데이터베이스 하나가 아직은 버팁니다 — 지금은요.",
+growNear:"천장에 거의 닿았습니다. 성장은 기다려주지 않습니다.",
+growHit:"벽입니다. 연말이 오기 전에, 수요가 데이터베이스 하나가 감당할 양을 넘어섭니다. 뭔가 바뀌어야 합니다.",
+growPlay:"▶ 성장 재생",growPause:"⏸ 일시정지",
+specVerdict:"스펙표에서는 새 데이터베이스들이 쉽게 이깁니다. 그래서 유혹적이었던 거죠.",
+amVerdict:"새벽 3시에는 순위가 뒤집힙니다. 팀이 실제로 복구할 수 있는 건 MySQL입니다. 우버는 이 렌즈를 골랐습니다.",
+specNotes:["기능, 확장성, 쓰기 속도: 목록 최상위.","강한 확장성과 쓰기 성능.","유연한 문서, 빠른 쓰기.","내장 기능은 적음 — 우버가 메워야 할 한계."],
+amNotes:["운영 경험: 0. 고장 패턴을 모름.","운영 경험: 0. 복구 연습이 안 됨.","운영 경험: 0. 조정을 실전에서 다시 배움.","수년의 경험: 고장을 알고, 복구를 연습함."],
+current:"현재",kept:"이력에 보관",
+verMsg:function(n){return "버전 "+n+"이(가) 추가됐습니다. 지운 건 없습니다 — 이전 버전이 전부 남아 있습니다.";},
+rollbackMsg:function(n){return "버전 "+n+"으로 되돌렸습니다. 새 버전들은 삭제되지 않고 이력에 남습니다.";},
+verReset:"첫 버전으로 돌아왔습니다. 업데이트를 눌러 다시 추가해 보세요.",
+capNote:function(n,bad){return bad?"뜨거운 샤드 하나가 전체 시스템을 막습니다 — 나머지 서버는 놉니다. (그림 설명)":"MySQL 서버 "+n+"대가 부하를 나눕니다. 하나 더하면 용량도 함께 늘어납니다. (그림 설명)";},
+shardWarn:"⚠ 나쁜 샤드 키: 대부분의 운행이 샤드 A로 몰립니다. A만 과열되고 나머지는 놉니다.",
+shardName:function(i){return "MySQL 샤드 "+"ABCDEF".charAt(i);},
+shardSub:"공책 ",dotsPause:"운행 일시정지",dotsPlay:"▶ 운행 재개",
+storeUp:"기록 받는 중",storeDown:"다운 — 받지 못함",
+bufDownMsg:"본 저장소가 다운됐지만, 운행은 대기실에 계속 받아들여집니다. 잃는 건 없습니다.",
+bufUpMsg:"본 저장소가 돌아왔습니다. 대기실이 MySQL로 빠져나갑니다.",
+bufPause:"일시정지",bufPlay:"▶ 재개",
+steps:["1 · 운행이 추가 전용 셀 하나로 한 번 기록됩니다.","2 · 트리거가 울립니다. “이 운행이 바뀌었어요.”","3 · 정산과 지급이 깨어나 일을 합니다 — 조금 늦어도 괜찮습니다.","4 · 다른 질문을 위해 순서를 바꾼 복사본을 둡니다.","5 · “이 기사의 운행은?” 복사본에서 빠르게 답합니다."],
+stepDone:"흐름 완료 — 다시 누르면 처음부터."}
+};
+function t(){return L[lang];}
+
+/* ---------- language ---------- */
+function applyLang(){
+  var nodes=document.querySelectorAll("[data-en]");
+  for(var i=0;i<nodes.length;i++){var v=nodes[i].getAttribute("data-"+lang);if(v!==null)nodes[i].innerHTML=v;}
+  document.body.classList.toggle("ko",lang==="ko");
+  document.documentElement.setAttribute("lang",lang);
+  $("langbtn").textContent=lang==="en"?"한국어":"English";
+  renderGrow();renderLens();renderVersions();renderShards();renderBuffer();renderStep();
+  $("growplay").textContent=grow.playing?t().growPause:t().growPlay;
+  $("dotpause").textContent=dots.playing?t().dotsPause:t().dotsPlay;
+  $("bufpause").textContent=buf.playing?t().bufPause:t().bufPlay;
+}
+$("langbtn").addEventListener("click",function(){lang=lang==="en"?"ko":"en";applyLang();});
+
+/* ---------- 1 · growth wall ---------- */
+var grow={month:0,playing:false,timer:null};
+function demand(m){return 18+m*9;}
+function renderGrow(){
+  var d=demand(grow.month);
+  var bar=$("growbar");
+  bar.style.height=Math.min(d,100)*0.78+"%";
+  bar.classList.toggle("hit",d>=78);
+  $("monthlabel").textContent=t().months[grow.month];
+  $("growstatus").textContent=d>=78?t().growHit:(d>=60?t().growNear:t().growStart);
+}
+function tickGrowth(){
+  if(grow.month<11){grow.month++;renderGrow();}
+  if(grow.month>=11)pauseGrowth();
+}
+function pauseGrowth(){grow.playing=false;if(grow.timer){clearInterval(grow.timer);grow.timer=null;}$("growplay").textContent=t().growPlay;}
+$("growplay").addEventListener("click",function(){
+  if(grow.playing){pauseGrowth();return;}
+  if(grow.month>=11)grow.month=0;
+  grow.playing=true;$("growplay").textContent=t().growPause;renderGrow();
+  grow.timer=setInterval(tickGrowth,550);
+});
+$("growreset").addEventListener("click",function(){pauseGrowth();grow.month=0;renderGrow();});
+
+/* ---------- 3 · candidates lens ---------- */
+var DBS=[{name:"Cassandra",spec:95,am:10},{name:"Riak",spec:85,am:10},{name:"MongoDB",spec:80,am:15},{name:"MySQL",spec:55,am:90}];
+var lens="spec";
+function buildMeters(){
+  var wrap=$("meters");wrap.innerHTML="";
+  DBS.forEach(function(db,i){
+    var row=document.createElement("div");row.className="meterrow";
+    var name=document.createElement("b");name.textContent=db.name;
+    var meter=document.createElement("div");meter.className="meter";
+    var fill=document.createElement("div");fill.id="meter"+i;
+    meter.appendChild(fill);
+    var note=document.createElement("span");note.className="meternote";note.id="meternote"+i;
+    row.appendChild(name);row.appendChild(meter);row.appendChild(note);
+    wrap.appendChild(row);
+  });
+}
+function renderLens(){
+  DBS.forEach(function(db,i){
+    var v=lens==="spec"?db.spec:db.am;
+    var fill=$("meter"+i);if(!fill)return;
+    fill.style.width=v+"%";
+    fill.className=v>=70?"hi":(v>=40?"mid":"lo");
+    $("meternote"+i).textContent=lens==="spec"?t().specNotes[i]:t().amNotes[i];
+  });
+  $("lensverdict").textContent=lens==="spec"?t().specVerdict:t().amVerdict;
+  $("lensspec").classList.toggle("active",lens==="spec");
+  $("lens3am").classList.toggle("active",lens==="3am");
+}
+function setLens(v){lens=v;renderLens();}
+$("lensspec").addEventListener("click",function(){setLens("spec");});
+$("lens3am").addEventListener("click",function(){setLens("3am");});
+
+/* ---------- 4 · append-only cell ---------- */
+var STATUS=[
+{en:"requested",ko:"요청됨",fields:{trip_id:"T-1042",rider:"Minji",from:"Airport",to:"Downtown"}},
+{en:"driver assigned",ko:"기사 배정",fields:{driver:"Carlos"}},
+{en:"trip started",ko:"운행 시작",fields:{started_at:"21:04"}},
+{en:"trip completed",ko:"운행 완료",fields:{fare_usd:24.50}},
+{en:"payment settled",ko:"결제 정산",fields:{settled:true}},
+{en:"rated by rider",ko:"승객 평가",fields:{rating:5,tip_usd:4}}
+];
+var ver={count:1,current:0};
+function cellAt(idx){
+  var cell={},i,k;
+  for(i=0;i<=idx;i++){for(k in STATUS[i].fields)cell[k]=STATUS[i].fields[k];}
+  cell.status=STATUS[idx].en;cell.version=idx+1;
+  return cell;
+}
+function renderVersions(){
+  $("jsoncell").textContent=JSON.stringify(cellAt(ver.current),null,2);
+  $("vercount").textContent=String(ver.count);
+  var wrap=$("versions");wrap.innerHTML="";
+  for(var i=0;i<ver.count;i++){
+    var row=document.createElement("div");
+    row.className="ver"+(i===ver.current?" current":" old");
+    var label=document.createElement("span");
+    label.textContent="v"+(i+1)+" · ";
+    var st=document.createElement("span");st.className="vstatus";st.textContent=STATUS[i][lang];
+    var tag=document.createElement("span");tag.className="vtag";
+    tag.textContent=i===ver.current?t().current:t().kept;
+    row.appendChild(label);row.appendChild(st);row.appendChild(tag);
+    wrap.appendChild(row);
+  }
+}
+function appendVersion(){
+  if(ver.count<STATUS.length)ver.count++;
+  ver.current=ver.count-1;
+  renderVersions();
+  $("verstatus").textContent=t().verMsg(ver.count);
+}
+function rollback(){
+  if(ver.current>0)ver.current--;
+  renderVersions();
+  $("verstatus").textContent=t().rollbackMsg(ver.current+1);
+}
+$("updver").addEventListener("click",appendVersion);
+$("rollback").addEventListener("click",rollback);
+$("resetver").addEventListener("click",function(){ver.count=1;ver.current=0;renderVersions();$("verstatus").textContent=t().verReset;});
+
+/* ---------- 5 · sharding ---------- */
+var shard={n:3,bad:false};
+var dots={list:[],playing:!reduced,timer:null};
+function pickShard(){
+  var r=Math.random(),i;
+  if(shard.bad){if(r<0.82)return 0;return 1+Math.floor(Math.random()*(shard.n-1));}
+  return Math.floor(Math.random()*shard.n);
+}
+function spawnDot(d){
+  d.shard=pickShard();
+  d.x=14;d.y=50;
+  d.tx=84;d.ty=(d.shard+0.5)/shard.n*100;
+}
+function buildDots(){
+  var stage=$("shardstage");
+  for(var i=0;i<22;i++){
+    var el=document.createElement("div");el.className="dot";
+    stage.appendChild(el);
+    var d={el:el,x:14,y:50,tx:84,ty:50,shard:0};
+    spawnDot(d);
+    d.x=14+Math.random()*60;
+    d.y=50+(d.ty-50)*(d.x-14)/70;
+    dots.list.push(d);
+  }
+}
+function tickDots(){
+  dots.list.forEach(function(d){
+    var dx=d.tx-d.x,dy=d.ty-d.y;
+    var dist=Math.sqrt(dx*dx+dy*dy);
+    if(dist<2.2){spawnDot(d);}
+    else{d.x+=dx/dist*1.6;d.y+=dy/dist*1.6;}
+    d.el.style.left=d.x+"%";d.el.style.top=d.y+"%";
+  });
+}
+function renderShards(){
+  var wrap=$("shards");wrap.innerHTML="";
+  for(var i=0;i<shard.n;i++){
+    var box=document.createElement("div");
+    box.className="shard"+(shard.bad&&i===0?" hot":"");
+    box.id="shard"+i;
+    var name=document.createElement("span");name.textContent=t().shardName(i);
+    var sub=document.createElement("small");sub.textContent=t().shardSub+"ABCDEF".charAt(i);
+    box.appendChild(name);box.appendChild(sub);
+    wrap.appendChild(box);
+  }
+  var cap=shard.bad?30:Math.min(100,shard.n*25);
+  var bar=$("capbar");bar.style.width=cap+"%";bar.className=shard.bad?"lo":"hi";
+  $("capnote").textContent=t().capNote(shard.n,shard.bad);
+  $("shardwarn").textContent=shard.bad?t().shardWarn:"";
+  $("badkey").setAttribute("aria-pressed",shard.bad?"true":"false");
+}
+function addShard(){if(shard.n<6)shard.n++;renderShards();}
+function setBadKey(v){shard.bad=v;renderShards();}
+$("addshard").addEventListener("click",addShard);
+$("badkey").addEventListener("click",function(){setBadKey(!shard.bad);});
+$("dotpause").addEventListener("click",function(){
+  dots.playing=!dots.playing;
+  $("dotpause").textContent=dots.playing?t().dotsPause:t().dotsPlay;
+});
+
+/* ---------- 6 · buffered writes ---------- */
+var buf={queue:0,stored:0,lost:0,down:false,playing:!reduced,timer:null};
+function renderBuffer(){
+  $("bufcount").textContent=String(buf.queue);
+  $("storedcount").textContent=String(buf.stored);
+  $("lostcount").textContent=String(buf.lost);
+  $("storebox").classList.toggle("down",buf.down);
+  $("storestate").textContent=buf.down?t().storeDown:t().storeUp;
+  $("storedown").setAttribute("aria-pressed",buf.down?"true":"false");
+  $("bufstatus").textContent=buf.down?t().bufDownMsg:(buf.queue>0?t().bufUpMsg:"");
+  var pile=$("pile");pile.innerHTML="";
+  var show=Math.min(buf.queue,30);
+  for(var i=0;i<show;i++){var s=document.createElement("i");pile.appendChild(s);}
+}
+function tickBuffer(){
+  buf.queue+=2;
+  if(!buf.down){var drain=Math.min(buf.queue,3);buf.queue-=drain;buf.stored+=drain;}
+  renderBuffer();
+}
+function setStoreDown(v){buf.down=v;renderBuffer();}
+$("storedown").addEventListener("click",function(){setStoreDown(!buf.down);});
+$("bufpause").addEventListener("click",function(){
+  buf.playing=!buf.playing;
+  $("bufpause").textContent=buf.playing?t().bufPause:t().bufPlay;
+});
+
+/* ---------- 7 · step-through ---------- */
+var step={i:-1};
+function renderStep(){
+  for(var i=0;i<5;i++){var el=$("hop"+i);if(el)el.classList.toggle("hot",i===step.i);}
+  $("stepcaption").textContent=step.i<0?"":(step.i>=5?t().stepDone:t().steps[step.i]);
+}
+function stepFlow(){
+  step.i=step.i>=5?0:step.i+1;
+  renderStep();
+}
+$("stepbtn").addEventListener("click",stepFlow);
+
+/* ---------- back to top ---------- */
+window.addEventListener("scroll",function(){
+  $("topbtn").style.display=(window.scrollY>600)?"block":"none";
+});
+$("topbtn").addEventListener("click",function(){window.scrollTo(0,0);});
+
+/* ---------- init ---------- */
+buildMeters();buildDots();
+applyLang();
+dots.timer=setInterval(function(){if(dots.playing)tickDots();},50);
+buf.timer=setInterval(function(){if(buf.playing)tickBuffer();},700);
+tickDots();
+
+window.__demo={
+  getLang:function(){return lang;},
+  setLang:function(v){lang=v;applyLang();},
+  grow:grow,tickGrowth:tickGrowth,demand:demand,
+  getLens:function(){return lens;},setLens:setLens,
+  ver:ver,appendVersion:appendVersion,rollback:rollback,cellAt:cellAt,
+  shard:shard,addShard:addShard,setBadKey:setBadKey,tickDots:tickDots,dots:dots,
+  buf:buf,tickBuffer:tickBuffer,setStoreDown:setStoreDown,
+  step:step,stepFlow:stepFlow
+};
+})();
+</script>
+</body></html>
